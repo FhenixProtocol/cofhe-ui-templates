@@ -1,6 +1,7 @@
 export const CONTRACT_ADDRESS = {
-    "11155111": "0x0D719dd073f4B3e36D0D263F4bb76F9B7E46D0c2",
-    "421614": "0x83d6d706b9A597EF43c487e5E50c25b0Aa131b8a",
+    "11155111": "0x0D719dd073f4B3e36D0D263F4bb76F9B7E46D0c2", // Sepolia
+    "421614": "0x83d6d706b9A597EF43c487e5E50c25b0Aa131b8a",   // Arbitrum Sepolia
+    "31337": "0x5FbDB2315678afecb367f032d93F642f64180aa3",    // Hardhat (placeholder)
 }
 
 export const CONTRACT_ABI = [

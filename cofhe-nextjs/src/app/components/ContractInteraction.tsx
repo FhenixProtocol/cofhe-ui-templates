@@ -4,10 +4,12 @@ import { useAccount, useWriteContract, useReadContract, useWaitForTransactionRec
 import { useState, useEffect } from 'react'
 import { CONTRACT_ADDRESS, CONTRACT_ABI } from '../../../../contract/contract'
 import { useChainId } from 'wagmi'
-import { cofhejs, Encryptable, FheTypes, EncryptStep } from "cofhejs/web";
-import { useCofheStore } from '../store/cofheStore'
+import { Encryptable, FheTypes, EncryptStep } from "@cofhe/sdk";
+import { useCofhe } from '../hooks/useCofhe'
+import { useEncryptInput } from '../hooks/useEncryptInput'
+import { useDecryptHandle } from '../hooks/useDecryptHandle'
 
-type SupportedChainId = '11155111' | '421614'
+type SupportedChainId = '11155111' | '421614' | '31337'
 
 type LoadingState = {
   increment: boolean;
@@ -20,7 +22,9 @@ type LoadingState = {
 export function ContractInteraction() {
   const { address, isConnected } = useAccount()
   const chainId = useChainId()
-  const isInitialized = useCofheStore((state) => state.isInitialized)
+  const { isInitialized, client } = useCofhe()
+  const { onEncryptInput, isEncryptingInput, encryptionProgress, encryptionProgressLabel } = useEncryptInput()
+  const { onDecryptHandle, isDecrypting } = useDecryptHandle()
   
   const [isMounted, setIsMounted] = useState(false)
   const [unsealedValue, setUnsealedValue] = useState<string>('')
@@ -137,24 +141,22 @@ export function ContractInteraction() {
     }
   }
 
-  const encryptionState = async (step: EncryptStep) => {
-    console.log(step)
-    setResetSteps(prev => [...prev, `Encryption Step: ${step}`])
-  }
-
   const handleReset = async () => {
     setLoading(prev => ({ ...prev, reset: true }))
     setResetSteps(['Starting reset process...'])
     try {
       setResetSteps(prev => [...prev, 'Encrypting value 88...'])
-      const encryptedValue = await cofhejs.encrypt([Encryptable.uint32("88")], encryptionState);
-      console.log(encryptedValue)
+      
+      // Use the new encryption hook
+      const encryptedValue = await onEncryptInput('uint32', '88')
+      
+      console.log('Encrypted value:', encryptedValue)
       setResetSteps(prev => [...prev, 'Sending reset transaction...'])
       const hash = await reset({
         address: contractAddress as `0x${string}`,
         abi: CONTRACT_ABI,
         functionName: 'reset',
-        args: [encryptedValue.data?.[0]],
+        args: [encryptedValue],
       })
       
       if (hash) {
@@ -191,14 +193,18 @@ export function ContractInteraction() {
     try {
       await refetchEncryptedCount()
       
-     
-      if (encryptedCount) {
-        const permit = await cofhejs.getPermit();
-        const unsealResult = await cofhejs.unseal(encryptedCount as bigint, FheTypes.Uint32, address, permit.data?.getHash());
-        setUnsealedValue(unsealResult?.data?.toString() ?? '');
+      if (encryptedCount && address) {
+        console.log('Encrypted count:', encryptedCount)
+        
+        // Use the new decryption hook
+        const decryptedValue = await onDecryptHandle(encryptedCount as bigint, 'uint32')
+        
+        setUnsealedValue(decryptedValue.toString())
+        console.log('Decrypted value:', decryptedValue)
       }
     } catch (error) {
       console.error('Get encrypted value error:', error)
+      setUnsealedValue('Error during decryption')
     } finally {
       setLoading(prev => ({ ...prev, getEncrypted: false }))
     }
@@ -260,7 +266,7 @@ export function ContractInteraction() {
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
-                {hash ? 'Confirming...' : 'Resetting...'}
+                {hash ? 'Confirming...' : isEncryptingInput ? encryptionProgressLabel || 'Encrypting...' : 'Resetting...'}
               </span>
             ) : (
               'Reset'

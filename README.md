@@ -10,16 +10,24 @@
 - [x] React (Vite)
 - [ ] Nuxt.js
 
-## About cofhejs
+## About @cofhe/sdk
 
-[cofhejs](https://cofhe-docs.fhenix.zone/docs/devdocs/cofhejs) is a TypeScript library that enables seamless interaction with FHE-enabled smart contracts via the CoFHE service. CoFHE is a privacy-preserving computation service for EVM-compatible networks, currently supporting Ethereum Sepolia and Arbitrum Sepolia. The library handles encryption, decryption, and permit management, allowing dApps to keep user data private while leveraging fully homomorphic encryption on-chain.
+[@cofhe/sdk](https://cofhe-docs.fhenix.zone/docs/devdocs/cofhesdk) is the next-generation TypeScript library that enables seamless interaction with FHE-enabled smart contracts via the CoFHE service. CoFHE is a privacy-preserving computation service for EVM-compatible networks, currently supporting Ethereum Sepolia and Arbitrum Sepolia. The library provides a modern client-based architecture with built-in React integration, Web Workers support, and automatic permit management.
 
-- **Encrypt input data** before sending to smart contracts.
-- **Create and manage permits** for secure access and decryption.
-- **Unseal and decrypt** contract outputs for user display.
+- **Encrypt input data** with real-time progress tracking and Web Workers
+- **Automatic permit management** with smart reuse and minimal wallet interactions  
+- **Decrypt contract outputs** with streamlined API and error handling
+- **Built-in React integration** with providers, hooks, and components
 
-For more details, see the [cofhejs documentation](https://cofhe-docs.fhenix.zone/docs/devdocs/cofhejs).
+### Migration from cofhejs
+
+If you're migrating from the legacy `cofhejs` library, see our comprehensive guides:
+- **[Migration Guide](./MIGRATION_GUIDE.md)** - Step-by-step migration instructions
+- **[API Reference](./API_REFERENCE.md)** - Complete API mapping between libraries
+- **[Troubleshooting](./TROUBLESHOOTING.md)** - Common issues and solutions
+
+For more details, see the [@cofhe/sdk documentation](https://cofhe-docs.fhenix.zone/docs/devdocs/cofhesdk).
 
 ![CoFHE Counter Demo](cofhe-demo.png)
 
-*Example: CoFHE Counter Demo dApp using cofhejs for encrypted smart contract interactions.*
+*Example: CoFHE Counter Demo dApp using @cofhe/sdk for encrypted smart contract interactions.*
