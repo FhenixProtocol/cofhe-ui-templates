@@ -62,36 +62,32 @@ Property 'connect' does not exist on type 'CofhesdkClient'
 
 **Cause:** Using the wrong client instance or import.
 
-**Solution:**
-```typescript
-// ❌ Wrong - creating client without provider
-const client = createCofhesdkClient(config);
-await client.connect(); // This might fail
+**Solutions:**
 
-// ✅ Correct - using client from provider
+**For React Applications:**
+```typescript
+// ✅ Recommended - using client from provider
 const { client } = useCofheContext();
 if (client) {
   // Client is already connected via provider
 }
 ```
 
-#### Error: `Type 'string' is not assignable to type 'bigint'`
+**For Node.js/Scripts:**
 ```typescript
-Argument of type 'string' is not assignable to parameter of type 'bigint'
+// ✅ Also correct - direct client creation
+const config = createCofhesdkConfig({
+  supportedChains: [sepolia, arbSepolia],
+});
+const client = createCofhesdkClient(config);
+const result = await client.connect(publicClient, walletClient);
+
+if (result.success) {
+  // Client is connected and ready to use
+}
 ```
 
-**Cause:** The new SDK expects `BigInt` for numeric values.
-
-**Solution:**
-```typescript
-// ❌ Old cofhejs
-Encryptable.uint32("123")
-
-// ✅ New @cofhe/sdk
-Encryptable.uint32(BigInt(123))
-// or
-Encryptable.uint32(BigInt("123"))
-```
+**Note:** Both approaches are valid! Use the provider pattern for React apps, and direct client creation for Node.js scripts or non-React environments.
 
 #### Error: `Property 'getHash' does not exist on type 'Permit'`
 ```typescript
@@ -160,93 +156,111 @@ const handleEncrypt = async () => {
 };
 ```
 
-#### Error: `Failed to create permit`
+#### Error: `Active permit not found for chainId <X> and account <Y>`
 ```
-Error: Failed to create permit: [specific error message]
+CofhesdkError: Active permit not found for chainId <11155111> and account <0x123...>
+Code: PERMIT_NOT_FOUND
+Hint: Ensure a permit exists for this account on this chain.
 ```
 
 **Causes:**
-- Wallet not connected
-- Wrong issuer address
-- Network issues
+- **Key Difference**: cofhejs `getPermit()` auto-creates permits, but cofhesdk requires manual creation
+- No permit exists for the current account and chain
+- Trying to decrypt without creating a permit first
 
 **Solutions:**
 ```typescript
-// 1. Check wallet connection
-const { address, isConnected } = useAccount();
+// 1. Always check for existing permits first
+const activePermitResult = await client.permits.getActivePermit();
 
-if (!isConnected || !address) {
-  throw new Error('Wallet not connected');
+if (activePermitResult.success && activePermitResult.data) {
+  // Use existing permit
+  const permit = activePermitResult.data;
+} else {
+  // Create new permit if none exists
+  const { address } = useAccount();
+  
+  if (!address) {
+    throw new Error('Wallet not connected');
+  }
+  
+  const permitResult = await client.permits.createSelf({
+    issuer: address,
+    name: `Decrypt Permit ${Date.now()}`,
+  });
+  
+  if (!permitResult.success) {
+    throw new Error(`Failed to create permit: ${permitResult.error.message}`);
+  }
+  
+  const permit = permitResult.data;
 }
 
-// 2. Use correct address format
-const permitResult = await client.permits.createSelf({
-  issuer: address, // Use the connected wallet address
-  name: `Permit ${Date.now()}`,
-});
-
-// 3. Handle permit creation errors
-if (!permitResult.success) {
-  console.error('Permit creation failed:', permitResult.error);
-  // Maybe try to use existing permit or show user error
-}
+// 2. Use permit for decryption
+const decryptResult = await client.decryptHandle(ctHash, fheType)
+  .setPermit(permit)
+  .decrypt();
 ```
 
-#### Error: `Unsupported chain`
+#### Error: `Config does not support chain <X>`
 ```
-Error: Chain 1 is not supported
+CofhesdkError: Config does not support chain <1>
+Code: UNSUPPORTED_CHAIN
+Hint: Ensure config passed to client has been created with this chain in the config.supportedChains array.
+Context: { chainId: 1, supportedChainIds: [11155111, 421614, 31337] }
 ```
 
-**Cause:** Trying to use CoFHE on unsupported networks.
+**Cause:** Trying to use CoFHE operations on a chain that wasn't included in the `supportedChains` configuration.
 
-**Solution:**
+**Solutions:**
 ```typescript
-// 1. Update wagmi config to only include supported chains
-import { sepolia, arbitrumSepolia, hardhat } from 'wagmi/chains';
-
-export const wagmiConfig = createConfig({
-  chains: [sepolia, arbitrumSepolia, hardhat], // Only supported chains
-});
-
-// 2. Update CoFHE provider config
+// 1. Add the chain to your config
 import { sepolia, arbSepolia, hardhat } from '@cofhe/sdk/chains';
 
 const config = createCofhesdkConfig({
-  supportedChains: [sepolia, arbSepolia, hardhat],
+  supportedChains: [sepolia, arbSepolia, hardhat], // Include all chains you need
 });
 
-// 3. Add chain validation
+// 2. Update wagmi config to match
+import { sepolia, arbitrumSepolia, hardhat } from 'wagmi/chains';
+
+export const wagmiConfig = createConfig({
+  chains: [sepolia, arbitrumSepolia, hardhat], // Match the cofhesdk config
+});
+
+// 3. Add UI validation to prevent unsupported chain usage
 const { chainId } = useAccount();
 const supportedChainIds = [11155111, 421614, 31337]; // Sepolia, Arb Sepolia, Hardhat
 
 if (!supportedChainIds.includes(chainId)) {
-  return <div>Please switch to a supported network</div>;
+  return <div>Please switch to a supported network (Sepolia, Arbitrum Sepolia, or Hardhat)</div>;
 }
 ```
 
 ### 4. Performance Issues
 
-#### Issue: Slow encryption operations
+#### Issue: UI freezes during encryption operations
 **Symptoms:**
-- Encryption takes a long time
-- UI freezes during encryption
-- Poor user experience
+- UI becomes unresponsive during encryption
+- Browser appears frozen or locked up
+- User cannot interact with the app while encrypting
+- Same encryption speed, but blocks the main thread
 
 **Solutions:**
 ```typescript
-// 1. Ensure Web Workers are enabled
+// 1. Ensure Web Workers are enabled to prevent UI blocking
 const config = createCofhesdkConfig({
   supportedChains: [sepolia, arbSepolia],
-  useWorkers: true, // Enable Web Workers
+  useWorkers: true, // Moves encryption to background thread
 });
 
 // 2. Check if workers are available
 import { areWorkersAvailable } from '@cofhe/sdk/web';
 
 if (areWorkersAvailable()) {
-  console.log('Web Workers available - encryption will be faster');
+  console.log('Web Workers available - UI will stay responsive');
 } else {
-  console.log('Web Workers not available - encryption will be slower');
+  console.log('Web Workers not available - UI may freeze during encryption');
 }
 
 // 3. Add progress feedback
@@ -266,7 +280,6 @@ if (isEncryptingInput) {
 #### Issue: Too many permit creation requests
 **Symptoms:**
 - Multiple wallet popups
-- Slow decryption
 - User frustration
 
 **Solution:**
@@ -329,49 +342,6 @@ export const CONTRACT_ADDRESS = {
   "421614": "0x...",   // Arbitrum Sepolia
   "31337": "0x...",    // Hardhat - deploy your contract locally
 };
-```
-
-#### Issue: Hot reload breaks client connection
-**Symptoms:**
-- Client becomes undefined after code changes
-- Need to refresh page to reconnect
-
-**Solution:**
-```typescript
-// Add proper cleanup in provider
-useEffect(() => {
-  return () => {
-    // Cleanup on unmount
-    if (client) {
-      // Add any cleanup logic if available in SDK
-    }
-  };
-}, [client]);
-
-// Add error boundary
-function ErrorBoundary({ children }) {
-  const [hasError, setHasError] = useState(false);
-  
-  if (hasError) {
-    return (
-      <div>
-        <h2>Something went wrong.</h2>
-        <button onClick={() => setHasError(false)}>
-          Try again
-        </button>
-      </div>
-    );
-  }
-  
-  return children;
-}
-
-// Wrap your app
-<ErrorBoundary>
-  <CofheProvider>
-    <App />
-  </CofheProvider>
-</ErrorBoundary>
 ```
 
 ## 🔍 Debugging Tips

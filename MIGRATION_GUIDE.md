@@ -11,7 +11,6 @@ This guide provides a comprehensive walkthrough for migrating from `cofhejs` to 
 - [Step-by-Step Migration](#step-by-step-migration)
 - [Code Examples](#code-examples)
 - [Troubleshooting](#troubleshooting)
-- [Advanced Topics](#advanced-topics)
 
 ## 🎯 Overview
 
@@ -23,7 +22,7 @@ The migration from `cofhejs` to `@cofhe/sdk` represents a fundamental architectu
 - **Initialization**: `cofhejs.initializeWithViem()` → `createCofhesdkClient()` + `client.connect()`
 - **Encryption**: Global functions → Client methods with progress tracking
 - **Decryption**: `cofhejs.unseal()` → `client.decryptHandle().decrypt()`
-- **Permits**: Manual management → Automatic permit handling
+- **Permits**: Auto-creation with `getPermit()` → Manual creation with `createSelf()`
 
 ## 🚀 Benefits of Migration
 
@@ -60,7 +59,7 @@ The migration from `cofhejs` to `@cofhe/sdk` represents a fundamental architectu
 | **Encryption** | `cofhejs.encrypt([items], callback)` | `client.encryptInputs([items]).encrypt()` |
 | **Decryption** | `cofhejs.unseal(value, type, address, hash)` | `client.decryptHandle(value, type).decrypt()` |
 | **State** | Manual Zustand store | Built-in React context |
-| **Permits** | Manual `getPermit()` calls | Automatic permit management |
+| **Permits** | `getPermit()` auto-creates permits | Manual permit creation with `createSelf()` |
 | **Progress** | Manual callback handling | Built-in progress tracking |
 | **Chains** | Environment enum | Chain objects from SDK |
 
@@ -87,109 +86,26 @@ npm install @cofhe/sdk
 }
 ```
 
-### Step 2: Create Provider System
+### Step 2: Setup for React Applications (WIP)
 
-Create a new provider to replace the old singleton pattern:
+For React applications, use the built-in provider from the SDK:
 
-**Create `providers/CofheProvider.tsx`:**
-```tsx
-"use client";
-
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { createCofhesdkClient, createCofhesdkConfig } from '@cofhe/sdk/web';
-import { usePublicClient, useWalletClient } from 'wagmi';
-import { sepolia, arbSepolia, hardhat } from '@cofhe/sdk/chains';
-import type { CofhesdkClient } from '@cofhe/sdk';
-
-interface CofheContextType {
-  client: CofhesdkClient | null;
-  isInitialized: boolean;
-  isInitializing: boolean;
-  error: string | null;
-}
-
-const CofheContext = createContext<CofheContextType | null>(null);
-
-export const useCofheContext = () => {
-  const context = useContext(CofheContext);
-  if (!context) {
-    throw new Error('useCofheContext must be used within CofheProvider');
-  }
-  return context;
-};
-
-export const CofheProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [client, setClient] = useState<CofhesdkClient | null>(null);
-  const [isInitialized, setIsInitialized] = useState(false);
-  const [isInitializing, setIsInitializing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const publicClient = usePublicClient();
-  const { data: walletClient } = useWalletClient();
-
-  useEffect(() => {
-    const initialize = async () => {
-      if (isInitialized || isInitializing || !publicClient || !walletClient) return;
-      
-      setIsInitializing(true);
-      setError(null);
-
-      try {
-        // Create CoFHE SDK configuration
-        const inputConfig = {
-          supportedChains: [sepolia, arbSepolia, hardhat],
-        };
-    
-        const config = createCofhesdkConfig(inputConfig);
-        const cofheClient = createCofhesdkClient(config);
-        
-        // Connect the client
-        const connectResult = await cofheClient.connect(publicClient, walletClient);
-        
-        if (!connectResult.success) {
-          throw connectResult.error;
-        }
-
-        setClient(cofheClient);
-        setIsInitialized(true);
-      } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : 'Unknown error';
-        setError(errorMessage);
-      } finally {
-        setIsInitializing(false);
-      }
-    };
-
-    initialize();
-  }, [publicClient, walletClient, isInitialized, isInitializing]);
-
-  // Reset when wallet changes
-  useEffect(() => {
-    if (walletClient?.account.address) {
-      setIsInitialized(false);
-      setClient(null);
-      setError(null);
-    }
-  }, [walletClient?.account.address]);
-
-  return (
-    <CofheContext.Provider value={{ client, isInitialized, isInitializing, error }}>
-      {children}
-    </CofheContext.Provider>
-  );
-};
-```
-
-**Add to your app providers:**
+**Add the provider to your app:**
 ```tsx
 // providers.tsx
-import { CofheProvider } from './providers/CofheProvider';
+import { CofheProvider } from '@cofhe/sdk/react'; // Will be available in the SDK
+import { sepolia, arbSepolia, hardhat } from '@cofhe/sdk/chains';
+
+const cofheConfig = {
+  supportedChains: [sepolia, arbSepolia, hardhat],
+  useWorkers: true, // Enable Web Workers for better UX
+};
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={queryClient}>
-        <CofheProvider>
+        <CofheProvider config={cofheConfig}>
           {children}
         </CofheProvider>
       </QueryClientProvider>
@@ -198,9 +114,13 @@ export function Providers({ children }: { children: ReactNode }) {
 }
 ```
 
-### Step 3: Migrate Core Hooks
+**Note:** This step is **only for React applications**. For Node.js scripts or non-React environments, skip to Step 3.
 
-**Update `hooks/useCofhe.ts`:**
+### Step 3: Choose Your Integration Path
+
+#### For React Applications
+
+**Update `hooks/useCofhe.ts` to use the SDK provider:**
 ```tsx
 "use client";
 
@@ -210,7 +130,7 @@ import { Chain } from "viem";
 import { hardhat } from "viem/chains";
 import { useAccount } from "wagmi";
 import { wagmiConfig } from "../wagmi.config";
-import { useCofheContext } from "../providers/CofheProvider";
+import { useCofheContext } from "@cofhe/sdk/react"; // Use the SDK's provider
 
 export const targetNetworksNoHardhat = wagmiConfig.chains.filter(
   (network: Chain) => network.id !== hardhat.id,
@@ -238,14 +158,70 @@ export function useCofhe() {
 export { FheTypes } from "@cofhe/sdk";
 ```
 
-### Step 4: Create Custom Encryption Hook
+#### For Node.js Applications
+
+**Direct client usage without React provider:**
+```tsx
+import { createCofhesdkClient, createCofhesdkConfig } from '@cofhe/sdk/node';
+import { sepolia, arbSepolia } from '@cofhe/sdk/chains';
+import { createPublicClient, createWalletClient, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+
+// Create viem clients
+const publicClient = createPublicClient({
+  chain: sepolia,
+  transport: http(),
+});
+
+const account = privateKeyToAccount('0x...');
+const walletClient = createWalletClient({
+  chain: sepolia,
+  transport: http(),
+  account,
+});
+
+// Create and connect cofhesdk client
+const config = createCofhesdkConfig({
+  supportedChains: [sepolia, arbSepolia],
+});
+
+const client = createCofhesdkClient(config);
+const connectResult = await client.connect(publicClient, walletClient);
+
+if (connectResult.success) {
+  // Use the client directly for encryption/decryption
+  const encryptResult = await client.encryptInputs([
+    Encryptable.uint32("123")
+  ]).encrypt();
+  
+  console.log('Encrypted:', encryptResult.data);
+}
+```
+
+### Step 4: Update Encryption Logic
+
+#### For React Applications
+
+**Option A: Use SDK hooks (when available):**
+```tsx
+import { useEncryptInput, useDecryptHandle } from '@cofhe/sdk/react';
+
+function MyComponent() {
+  const { onEncryptInput, isEncryptingInput } = useEncryptInput();
+  const { onDecryptHandle, isDecrypting } = useDecryptHandle();
+  
+  // Use the hooks directly - no custom implementation needed
+}
+```
+
+**Option B: Create custom hooks (current workaround):**
 
 **Create `hooks/useEncryptInput.ts`:**
 ```tsx
 "use client";
 
 import { useState, useCallback } from 'react';
-import { useCofheContext } from '../providers/CofheProvider';
+import { useCofheContext } from '@cofhe/sdk/react'; // Or from your custom provider
 import { Encryptable } from '@cofhe/sdk';
 import type { EncryptableItem } from '@cofhe/sdk';
 
@@ -266,14 +242,17 @@ export function useEncryptInput() {
 
     try {
       // Convert value based on type
-      let convertedValue: bigint | boolean | string;
+      // Note: cofhesdk accepts both string and bigint for numeric types
+      let convertedValue: string | bigint | boolean;
       
       if (type === 'bool') {
         convertedValue = value.toLowerCase() === 'true' || value === '1';
       } else if (type === 'address') {
         convertedValue = value as string;
       } else {
-        convertedValue = BigInt(parseInt(value, 10));
+        // You can use either string or BigInt - both work!
+        convertedValue = value; // String works fine
+        // Or: convertedValue = BigInt(parseInt(value, 10)); // BigInt also works
       }
 
       // Create encryptable item
@@ -284,11 +263,11 @@ export function useEncryptInput() {
           encryptableItem = Encryptable.bool(convertedValue as boolean);
           break;
         case 'uint32':
-          encryptableItem = Encryptable.uint32(convertedValue as bigint);
+          encryptableItem = Encryptable.uint32(convertedValue as string | bigint);
           break;
         // Add other types as needed
         default:
-          encryptableItem = Encryptable.uint32(convertedValue as bigint);
+          encryptableItem = Encryptable.uint32(convertedValue as string | bigint);
       }
 
       // Perform encryption with progress tracking
@@ -395,7 +374,7 @@ export function useDecryptHandle() {
 }
 ```
 
-### Step 6: Update Contract Interactions
+### Step 6: Update Contract Interactions (WIP)
 
 **Update your contract interaction components:**
 ```tsx
@@ -432,27 +411,6 @@ const handleDecrypt = async () => {
 };
 ```
 
-### Step 7: Update Chain Configurations
-
-**Update `wagmi.config.ts` to only include supported chains:**
-```tsx
-// Before
-import { mainnet, sepolia, arbitrum, arbitrumSepolia } from 'wagmi/chains'
-
-export const wagmiConfig = createConfig({
-  chains: [mainnet, sepolia, arbitrum, arbitrumSepolia], // Includes unsupported chains
-  // ...
-});
-
-// After
-import { sepolia, arbitrumSepolia, hardhat } from 'wagmi/chains'
-
-export const wagmiConfig = createConfig({
-  chains: [sepolia, arbitrumSepolia, hardhat], // Only supported chains
-  // ...
-});
-```
-
 ## 📝 Code Examples
 
 ### Encryption Comparison
@@ -469,6 +427,8 @@ const encryptValue = async (value: string) => {
 ```
 
 **After (@cofhe/sdk):**
+
+**React Applications:**
 ```tsx
 const { onEncryptInput } = useEncryptInput();
 
@@ -478,11 +438,27 @@ const encryptValue = async (value: string) => {
 };
 ```
 
+**Node.js Applications:**
+```tsx
+const encryptValue = async (value: string, client: CofhesdkClient) => {
+  const result = await client.encryptInputs([Encryptable.uint32(value)])
+    .setStepCallback((step) => console.log('Step:', step))
+    .encrypt();
+    
+  if (result.success) {
+    return result.data[0];
+  } else {
+    throw result.error;
+  }
+};
+```
+
 ### Decryption Comparison
 
 **Before (cofhejs):**
 ```tsx
 const decryptValue = async (ctHash: bigint) => {
+  // cofhejs.getPermit() automatically creates a permit if none exists
   const permit = await cofhejs.getPermit();
   const result = await cofhejs.unseal(
     ctHash, 
@@ -495,12 +471,50 @@ const decryptValue = async (ctHash: bigint) => {
 ```
 
 **After (@cofhe/sdk):**
+
+**React Applications:**
 ```tsx
 const { onDecryptHandle } = useDecryptHandle();
 
 const decryptValue = async (ctHash: bigint) => {
+  // The hook handles permit creation/reuse internally
   const result = await onDecryptHandle(ctHash, 'uint32');
   return result;
+};
+```
+
+**Node.js Applications:**
+```tsx
+const decryptValue = async (ctHash: bigint, client: CofhesdkClient, address: string) => {
+  // Check for existing permit first
+  let permit;
+  const activePermit = await client.permits.getActivePermit();
+  
+  if (activePermit.success && activePermit.data) {
+    permit = activePermit.data;
+  } else {
+    // Must manually create permit - no auto-creation
+    const permitResult = await client.permits.createSelf({
+      issuer: address,
+      name: "Decrypt Permit",
+    });
+    
+    if (!permitResult.success) {
+      throw permitResult.error;
+    }
+    
+    permit = permitResult.data;
+  }
+  
+  const result = await client.decryptHandle(ctHash, FheTypes.Uint32)
+    .setPermit(permit)
+    .decrypt();
+    
+  if (result.success) {
+    return result.data;
+  } else {
+    throw result.error;
+  }
 };
 ```
 
@@ -544,52 +558,6 @@ if (!activePermit.success) {
 3. **Batch operations** - Group multiple encryptions when possible
 4. **Cache clients** - Don't recreate clients unnecessarily
 
-## 🚀 Advanced Topics
-
-### Custom Provider Configuration
-
-You can customize the provider with additional options:
-
-```tsx
-const inputConfig = {
-  supportedChains: [sepolia, arbSepolia],
-  useWorkers: true, // Enable Web Workers
-  permitGeneration: 'ON_CONNECT', // Auto-generate permits
-};
-```
-
-### Error Handling Patterns
-
-The new SDK uses Result patterns for better error handling:
-
-```tsx
-const result = await client.encryptInputs([item]).encrypt();
-
-if (result.success) {
-  console.log('Success:', result.data);
-} else {
-  console.error('Error:', result.error);
-}
-```
-
-### Chain-Specific Logic
-
-Handle different chains with the new chain objects:
-
-```tsx
-import { sepolia, arbSepolia } from '@cofhe/sdk/chains';
-
-const getChainConfig = (chainId: number) => {
-  switch (chainId) {
-    case sepolia.id:
-      return { name: 'Sepolia', explorer: sepolia.blockExplorers.default.url };
-    case arbSepolia.id:
-      return { name: 'Arbitrum Sepolia', explorer: arbSepolia.blockExplorers.default.url };
-    default:
-      throw new Error('Unsupported chain');
-  }
-};
-```
 
 ## ✅ Migration Checklist
 

@@ -57,6 +57,7 @@ if (result.success) {
 
 ### cofhejs (Old)
 ```tsx
+// cofhejs.getPermit() automatically creates a permit if none exists
 const permit = await cofhejs.getPermit();
 const result = await cofhejs.unseal(
   encryptedValue, 
@@ -68,13 +69,14 @@ const result = await cofhejs.unseal(
 
 ### @cofhe/sdk (New)
 ```tsx
-// Check for active permit first
+// Must manually check for permits and create if needed
 const activePermit = await client.permits.getActivePermit();
 let permit;
 
 if (activePermit.success && activePermit.data) {
   permit = activePermit.data;
 } else {
+  // No auto-creation - must explicitly create permit
   const permitResult = await client.permits.createSelf({
     issuer: address,
     name: "Decrypt Permit",
@@ -280,9 +282,17 @@ const result = await client.encryptInputs([item])
 ### Encryptable Values
 | cofhejs | @cofhe/sdk |
 |---------|------------|
-| `Encryptable.uint32("123")` | `Encryptable.uint32(BigInt(123))` |
+| `Encryptable.uint32("123")` | `Encryptable.uint32("123")` |
 | `Encryptable.bool(true)` | `Encryptable.bool(true)` |
 | `Encryptable.address("0x...")` | `Encryptable.address("0x...")` |
+
+**Note:** @cofhe/sdk accepts both `string | bigint` for numeric types:
+```typescript
+// All of these work in @cofhe/sdk:
+Encryptable.uint32("123")      // String
+Encryptable.uint32(BigInt(123)) // BigInt  
+Encryptable.uint32(123n)       // BigInt literal
+```
 
 ## 🛠️ Utility Functions
 
